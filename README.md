@@ -54,10 +54,136 @@ WantedBy=multi-user.target
 Zapisz jako `/etc/systemd/system/insoft-update-reminder.service`, potem:
 `systemctl daemon-reload && systemctl enable --now insoft-update-reminder`
 
-## Wdrożenie na Windows (serwer)
+## Wdrożenie na Windows (serwer firmowy) — wersja spakowana (.exe), zalecane
 
-Użyj NSSM (`nssm install InsoftUpdateReminder`) wskazując `main.py` w `.venv\Scripts\python.exe`,
-albo Harmonogramu Zadań z akcją uruchamianą przy starcie systemu.
+Najprostsza droga: gotowy folder `InsoftUpdateReminder` (zbudowany przez PyInstaller) zawiera w sobie
+Pythona i wszystkie biblioteki. Na serwerze **nie trzeba instalować Pythona ani nic przez pip** —
+to właśnie rozwiązuje problemy z niekompatybilnymi wersjami Pythona/pakietów, na jakie trafiliśmy
+przy podejściu z `pip install`.
+
+### 1. Skopiuj folder na serwer
+
+Skopiuj cały folder `InsoftUpdateReminder` (dostajesz go osobno, nie z `git clone` — jest w `.gitignore`,
+bo to duży plik binarny, a nie kod źródłowy) np. do `C:\Apps\InsoftUpdateReminder`.
+
+### 2. Dograj `.env`
+
+Wrzuć plik `.env` (przekazany bezpiecznie, nie publicznym kanałem) obok pliku `InsoftUpdateReminder.exe`,
+czyli: `C:\Apps\InsoftUpdateReminder\.env`.
+
+### 3. Test uruchomienia ręcznego
+
+```powershell
+cd C:\Apps\InsoftUpdateReminder
+.\InsoftUpdateReminder.exe
+```
+
+Poczekaj aż zobaczysz w konsoli `discord.gateway: ... has connected to Gateway`, sprawdź na Discordzie
+komendą `/status`, zatrzymaj Ctrl+C.
+
+### 4. Zainstaluj jako usługę Windows (NSSM) — żeby działał zawsze, nawet po restarcie serwera
+
+1. Pobierz [NSSM](https://nssm.cc/download) (spakowany .zip, bez instalatora), rozpakuj np. do `C:\Apps\nssm`.
+2. Zainstaluj usługę:
+
+   ```powershell
+   C:\Apps\nssm\win64\nssm.exe install InsoftUpdateReminder
+   ```
+
+   Otworzy się okienko konfiguracji — uzupełnij:
+   - **Path**: `C:\Apps\InsoftUpdateReminder\InsoftUpdateReminder.exe`
+   - **Startup directory**: `C:\Apps\InsoftUpdateReminder`
+   - Zakładka **Details** → **Startup type**: `Automatic` (uruchomi się sam po restarcie serwera)
+   - Zakładka **Exit actions** → **Restart Action**: `Restart application` (żeby wstawał sam po ewentualnym błędzie)
+
+3. Uruchom usługę:
+
+   ```powershell
+   nssm start InsoftUpdateReminder
+   ```
+
+4. Sprawdzenie: `services.msc` → znajdź "InsoftUpdateReminder" → powinna mieć status "Running".
+
+**Zarządzanie usługą:**
+
+```powershell
+nssm stop InsoftUpdateReminder      # zatrzymanie
+nssm restart InsoftUpdateReminder   # restart (np. po podmianie plików)
+nssm remove InsoftUpdateReminder    # odinstalowanie usługi
+```
+
+Logi domyślnie lecą na konsolę — jeśli chcesz je mieć w pliku, dodaj w NSSM w zakładce **I/O**
+ścieżkę pliku dla **Output (stdout)** i **Error (stderr)**.
+
+### Aktualizacja na serwerze
+
+Podmień cały folder `InsoftUpdateReminder` na nowo zbudowaną wersję (zostaw/przenieś `.env` i `data/`),
+potem `nssm restart InsoftUpdateReminder`.
+
+### Budowanie pliku .exe (dla developera, po zmianie kodu)
+
+```powershell
+.venv\Scripts\pip install pyinstaller
+.venv\Scripts\pyinstaller.exe --noconfirm --onedir --console --name InsoftUpdateReminder main.py
+```
+
+Wynik ląduje w `dist\InsoftUpdateReminder\` — cały ten folder kopiuje się na serwer (plus `.env`).
+
+## Alternatywa: wdrożenie z Pythonem i pip
+
+Jeśli wolisz mieć kod źródłowy bezpośrednio na serwerze (np. żeby łatwo robić `git pull`):
+
+### 1. Skopiuj projekt na serwer
+
+Najprościej: `git clone` repo z GitHuba do np. `C:\Apps\insoft-update-reminder`, a plik `.env` dograj
+osobno (nie ma go w repo — przekaż bezpiecznie, nigdy publicznym kanałem).
+
+### 2. Zainstaluj Pythona 3.11+
+
+Z [python.org](https://www.python.org/downloads/) — zaznacz przy instalacji "Add python.exe to PATH".
+
+### 3. Środowisko i zależności
+
+```powershell
+cd C:\Apps\insoft-update-reminder
+python -m venv .venv
+.venv\Scripts\pip install -r requirements.txt
+```
+
+### 4. Test uruchomienia ręcznego
+
+```powershell
+.venv\Scripts\python.exe main.py
+```
+
+### 5. Usługa Windows (NSSM)
+
+Jak wyżej, ale **Path**: `...\.venv\Scripts\python.exe`, **Arguments**: `main.py`.
+
+### Alternatywa bez NSSM: Harmonogram zadań (Task Scheduler)
+
+Prostsze, ale bez automatycznego restartu po awarii procesu:
+
+1. Otwórz **Harmonogram zadań** → **Utwórz zadanie** (nie "podstawowe zadanie").
+2. **Ogólne**: zaznacz "Uruchom niezależnie od tego, czy użytkownik jest zalogowany" oraz "Uruchom z najwyższymi uprawnieniami".
+3. **Wyzwalacze** → Nowy → "Podczas uruchamiania systemu".
+4. **Akcje** → Nowa → Program/skrypt wskazujący na `.venv\Scripts\python.exe` (lub `InsoftUpdateReminder.exe` w wersji spakowanej), argumenty: `main.py` (pomiń dla wersji spakowanej), katalog startowy: folder projektu.
+5. **Ustawienia** → odznacz "Zatrzymaj zadanie, jeśli działa dłużej niż..." (bot ma działać w nieskończoność).
+
+### Aktualizacja kodu na serwerze
+
+```powershell
+nssm stop InsoftUpdateReminder
+git pull
+.venv\Scripts\pip install -r requirements.txt
+nssm start InsoftUpdateReminder
+```
+
+## Uwagi sieciowe
+
+Bot tylko *inicjuje* połączenia wychodzące (FTP/FTPS do insoftu, HTTPS do portalu, SMTP, WebSocket do Discorda) —
+nie musi mieć żadnego otwartego portu przychodzącego. Jeśli firma ma restrykcyjny firewall wychodzący,
+upewnij się, że dozwolone są połączenia wychodzące na porty: 21/990 (FTP), 443 (HTTPS/Discord), oraz port SMTP (587 w naszym przypadku).
 
 ## Dane i logi
 

@@ -86,6 +86,7 @@ class UpdateBot(discord.Client):
         await self.wait_until_ready()
 
 
+state.init_db()
 bot = UpdateBot()
 
 

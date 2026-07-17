@@ -1,9 +1,16 @@
 import os
+import sys
 from pathlib import Path
 
 from dotenv import load_dotenv
 
-BASE_DIR = Path(__file__).resolve().parent
+if getattr(sys, "frozen", False):
+    # Uruchomione jako spakowany .exe (PyInstaller) - .env i data/ szukamy obok pliku .exe,
+    # a nie w tymczasowym katalogu, w którym PyInstaller rozpakowuje kod.
+    BASE_DIR = Path(sys.executable).resolve().parent
+else:
+    BASE_DIR = Path(__file__).resolve().parent
+
 load_dotenv(BASE_DIR / ".env")
 
 FTP_HOST = os.environ["FTP_HOST"]
