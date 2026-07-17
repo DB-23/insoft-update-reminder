@@ -48,7 +48,7 @@ class PortalClient:
             self.login()
 
     def _parse_rows(self, html: str) -> list[tuple[Optional[str], PortalEntry]]:
-        soup = BeautifulSoup(html, "lxml")
+        soup = BeautifulSoup(html, "html.parser")
         rows: list[tuple[Optional[str], PortalEntry]] = []
         category: Optional[str] = None
 
